@@ -1,0 +1,11 @@
+step,event,site_limit_a,car1_state,car1_current_a,car1_soc_pct,car2_state,car2_current_a,car2_soc_pct,total_site_current_a,total_site_power_kw,unmanaged_would_draw_a
+1,Car 1 plugged in alone (normal charging),40.0,CHARGING,32.0,70.0,AVAILABLE,0.0,18.0,32.0,7.36,32.0
+2,Car 1 charging solo at full 32 A,40.0,CHARGING,32.0,72.0,AVAILABLE,0.0,18.0,32.0,7.36,32.0
+3,"NEW CAR ADDED: Car 2 plugs in (ISO 15118 Plug&Charge, 18% SoC!)",40.0,CHARGING,14.0,72.9,CHARGING,26.0,19.7,40.0,9.2,64.0
+4,Dual-EV priority sharing under 40 A site breaker,40.0,CHARGING,14.0,73.8,CHARGING,26.0,21.4,40.0,9.2,64.0
+5,Dual-EV priority sharing continues safely,40.0,CHARGING,14.0,74.7,CHARGING,26.0,23.1,40.0,9.2,64.0
+6,CLOUD VPP CURTAILMENT: Site cap lowered to 20 A,20.0,CHARGING,8.3,75.2,CHARGING,11.7,23.8,20.0,4.6,64.0
+7,Both EVs kept active above 6 A IEC 61851 floor (11.7 A + 8.3 A),20.0,CHARGING,8.3,75.7,CHARGING,11.7,24.5,20.0,4.6,64.0
+8,GRID FAILSAFE (<49.85 Hz): Site cap drops to 10 A (< 2 x 6 A),10.0,SUSPENDED_EVSE,0.0,75.7,CHARGING,10.0,25.1,10.0,2.3,64.0
+9,Car 1 cleanly paused (SUSPENDED_EVSE); urgent Car 2 gets 10 A,10.0,SUSPENDED_EVSE,0.0,75.7,CHARGING,10.0,25.7,10.0,2.3,64.0
+10,GRID RECOVERS (40 A) & Car 1 unplugs -> Car 2 ramps to 32 A,40.0,AVAILABLE,0.0,75.7,CHARGING,32.0,27.7,32.0,7.36,32.0
