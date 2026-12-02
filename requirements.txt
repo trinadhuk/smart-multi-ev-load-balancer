@@ -1,0 +1,3 @@
+# Core simulation uses Python standard library only (zero dependencies).
+# Optional: install paho-mqtt only if using --mqtt live telemetry publishing.
+paho-mqtt>=2.1.0
