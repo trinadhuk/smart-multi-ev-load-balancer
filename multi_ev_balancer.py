@@ -243,10 +243,132 @@ def run_scenario(mqtt_client=None, mqtt_topic: str = "") -> None:
     with open(summary_path, "w", encoding="utf-8") as fh:
         fh.write(summary_md)
 
+    svg_path = os.path.join("results", "load_balance_chart.svg")
+    save_svg_chart(rows, svg_path)
+
     print("=" * 104)
     print("\n" + summary_md)
     print(f"Saved CSV -> {csv_path}")
     print(f"Saved Summary -> {summary_path}")
+    print(f"Saved Chart -> {svg_path}")
+
+
+def save_svg_chart(rows: List[Dict[str, object]], svg_path: str) -> None:
+    """Generate a clean, zero-dependency SVG chart for GitHub README and reports."""
+    width, height = 880, 420
+    pad_l, pad_r, pad_t, pad_b = 64, 32, 68, 76
+    plot_w = width - pad_l - pad_r
+    plot_h = height - pad_t - pad_b
+    max_y = 70.0
+
+    def y_pos(amps: float) -> float:
+        return pad_t + plot_h * (1.0 - amps / max_y)
+
+    n = len(rows)
+    col_w = plot_w / n
+    bar_w = col_w * 0.54
+
+    parts: List[str] = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" height="{height}" font-family="Segoe UI, system-ui, -apple-system, sans-serif">',
+        f'  <rect width="{width}" height="{height}" rx="12" fill="#0f172a"/>',
+        '  <text x="64" y="30" fill="#f8fafc" font-size="17" font-weight="700">Multi-EV Dynamic Load Balancing (40 A Site Breaker | Two 32 A Chargers)</text>',
+        '  <text x="64" y="49" fill="#94a3b8" font-size="12">Edge controller prevents 64 A overload when Car 2 plugs in, prioritises urgent EV, and respects IEC 61851 6 A floor</text>',
+    ]
+
+    # Grid lines & Y-axis labels
+    for tick in range(0, 71, 10):
+        y = y_pos(float(tick))
+        parts.append(f'  <line x1="{pad_l}" y1="{y:.1f}" x2="{width - pad_r}" y2="{y:.1f}" stroke="#1e293b" stroke-width="1"/>')
+        parts.append(f'  <text x="{pad_l - 10}" y="{y + 4:.1f}" fill="#94a3b8" font-size="11" text-anchor="end">{tick} A</text>')
+
+    # Unmanaged 64 A overload reference band (steps 3..9)
+    overload_y = y_pos(64.0)
+    x_ov_start = pad_l + 2 * col_w + 4
+    x_ov_end = pad_l + 9 * col_w - 4
+    parts.append(
+        f'  <line x1="{x_ov_start:.1f}" y1="{overload_y:.1f}" x2="{x_ov_end:.1f}" y2="{overload_y:.1f}" '
+        'stroke="#f43f5e" stroke-width="1.5" stroke-dasharray="4 4" opacity="0.8"/>'
+    )
+    parts.append(
+        f'  <text x="{(x_ov_start + x_ov_end) / 2:.1f}" y="{overload_y - 6:.1f}" fill="#fda4af" '
+        'font-size="11" font-weight="600" text-anchor="middle">Unmanaged Dual Chargers = 64 A (BREAKER TRIP!)</text>'
+    )
+
+    # Stacked bars + step labels
+    cap_points: List[str] = []
+    short_labels = [
+        "S1\nSolo",
+        "S2\nSolo",
+        "S3\nCar 2 In",
+        "S4\nShare",
+        "S5\nShare",
+        "S6\nVPP 20A",
+        "S7\nVPP 20A",
+        "S8\nFail 10A",
+        "S9\nPaused",
+        "S10\nCar 1 Out",
+    ]
+    for idx, row in enumerate(rows):
+        cx = pad_l + (idx + 0.5) * col_w
+        bx = cx - bar_w / 2
+        c1 = float(row["car1_current_a"])
+        c2 = float(row["car2_current_a"])
+        cap = float(row["site_limit_a"])
+
+        # Car 1 bar (bottom)
+        if c1 > 0:
+            y1 = y_pos(c1)
+            h1 = y_pos(0) - y1
+            parts.append(f'  <rect x="{bx:.1f}" y="{y1:.1f}" width="{bar_w:.1f}" height="{h1:.1f}" rx="3" fill="#3b82f6"/>')
+            if c1 >= 8:
+                parts.append(f'  <text x="{cx:.1f}" y="{y1 + h1 / 2 + 4:.1f}" fill="#ffffff" font-size="10.5" font-weight="600" text-anchor="middle">{c1:.0f}A</text>')
+
+        # Car 2 bar (stacked on Car 1)
+        if c2 > 0:
+            y2 = y_pos(c1 + c2)
+            h2 = y_pos(c1) - y2
+            parts.append(f'  <rect x="{bx:.1f}" y="{y2:.1f}" width="{bar_w:.1f}" height="{h2:.1f}" rx="3" fill="#10b981"/>')
+            if c2 >= 8:
+                parts.append(f'  <text x="{cx:.1f}" y="{y2 + h2 / 2 + 4:.1f}" fill="#052e16" font-size="10.5" font-weight="700" text-anchor="middle">{c2:.0f}A</text>')
+
+        # Total label above bar
+        tot = c1 + c2
+        parts.append(f'  <text x="{cx:.1f}" y="{y_pos(tot) - 6:.1f}" fill="#e2e8f0" font-size="11" font-weight="600" text-anchor="middle">{tot:.0f}A</text>')
+
+        # Effective site cap stepped polyline
+        cap_y = y_pos(cap)
+        cap_points.append(f"{pad_l + idx * col_w:.1f},{cap_y:.1f}")
+        cap_points.append(f"{pad_l + (idx + 1) * col_w:.1f},{cap_y:.1f}")
+
+        # X-axis 2-line label
+        l1, l2 = short_labels[idx].split("\n")
+        parts.append(f'  <text x="{cx:.1f}" y="{height - pad_b + 18}" fill="#cbd5e1" font-size="11" font-weight="600" text-anchor="middle">{l1}</text>')
+        parts.append(f'  <text x="{cx:.1f}" y="{height - pad_b + 32}" fill="#94a3b8" font-size="10" text-anchor="middle">{l2}</text>')
+
+    # 40 A Hard Breaker Limit line
+    y40 = y_pos(40.0)
+    parts.append(f'  <line x1="{pad_l}" y1="{y40:.1f}" x2="{width - pad_r}" y2="{y40:.1f}" stroke="#ef4444" stroke-width="2" stroke-dasharray="7 5"/>')
+    parts.append(f'  <text x="{width - pad_r}" y="{y40 - 6:.1f}" fill="#f87171" font-size="11" font-weight="700" text-anchor="end">40 A Site Breaker Hard Limit</text>')
+
+    # Effective Cloud/Grid Cap stepped line
+    parts.append(f'  <polyline fill="none" stroke="#f59e0b" stroke-width="2.5" points="{" ".join(cap_points)}"/>')
+
+    # Legend at bottom
+    ly = height - 18
+    parts.extend([
+        f'  <rect x="64" y="{ly - 10}" width="12" height="12" rx="2" fill="#3b82f6"/>',
+        f'  <text x="82" y="{ly}" fill="#cbd5e1" font-size="11">Car 1: EV-FamilySUV (68% SoC)</text>',
+        f'  <rect x="275" y="{ly - 10}" width="12" height="12" rx="2" fill="#10b981"/>',
+        f'  <text x="293" y="{ly}" fill="#cbd5e1" font-size="11">Car 2: EV-Commuter (18% Urgent)</text>',
+        f'  <line x1="495" y1="{ly - 4}" x2="515" y2="{ly - 4}" stroke="#f59e0b" stroke-width="2.5"/>',
+        f'  <text x="521" y="{ly}" fill="#cbd5e1" font-size="11">Active Site Cap (VPP / Failsafe)</text>',
+        f'  <line x1="712" y1="{ly - 4}" x2="732" y2="{ly - 4}" stroke="#ef4444" stroke-width="2" stroke-dasharray="5 3"/>',
+        f'  <text x="738" y="{ly}" fill="#cbd5e1" font-size="11">40 A Breaker</text>',
+        "</svg>",
+    ])
+
+    with open(svg_path, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(parts))
 
 
 def main() -> None:

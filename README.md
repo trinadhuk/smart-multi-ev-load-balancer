@@ -36,6 +36,10 @@ When two `32 A` (`7.4 kW`) EV chargers share a `40 A` (`9.2 kW`) residential or 
 
 ## Verified Test Results
 
+![Multi-EV Dynamic Load Balancing Chart](results/load_balance_chart.svg)
+
+> **Interactive Browser Demo:** Open [`dashboard.html`](dashboard.html) in any browser to step through the 10-event timeline or interactively drag the Cloud VPP Site Cap slider (`0–40 A`) and plug/unplug Car 1 & Car 2 live.
+
 Raw step-by-step measurements are saved in [`results/load_balance_events.csv`](results/load_balance_events.csv) and [`results/test_summary.md`](results/test_summary.md).
 
 | Metric / Safety Test | Unmanaged Dual Chargers | Edge Dynamic Load Balancer | Status |

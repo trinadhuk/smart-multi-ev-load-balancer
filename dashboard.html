@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Multi-EV Dynamic Load Balancer — Interactive PoC Dashboard</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --card: #111827;
+      --border: #1f2937;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --blue: #3b82f6;
+      --green: #10b981;
+      --amber: #f59e0b;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 24px;
+    }
+    .wrap { max-width: 980px; margin: 0 auto; display: grid; gap: 16px; }
+    .header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+    h1 { margin: 0; font-size: 20px; }
+    .sub { color: var(--muted); font-size: 13px; margin-top: 4px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .tabs { display: flex; gap: 8px; }
+    button {
+      background: #1e293b;
+      color: var(--text);
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 7px 14px;
+      font-size: 13px;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button.active, button.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+    button:hover { opacity: 0.92; }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+    .kpi {
+      background: #0f172a;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+    .kpi-label { font-size: 12px; color: var(--muted); }
+    .kpi-val { font-size: 22px; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
+    .kpi-sub { font-size: 12px; margin-top: 3px; color: var(--muted); }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .b-green { background: rgba(16,185,129,0.18); color: #34d399; }
+    .b-blue { background: rgba(59,130,246,0.18); color: #60a5fa; }
+    .b-amber { background: rgba(245,158,11,0.18); color: #fbbf24; }
+    .b-red { background: rgba(239,68,68,0.18); color: #f87171; }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+    .controls label { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+    input[type="range"] { accent-color: var(--blue); width: 200px; }
+    .event-banner {
+      background: #0f172a;
+      border-left: 4px solid var(--amber);
+      padding: 10px 14px;
+      border-radius: 6px;
+      font-size: 13.5px;
+      margin-top: 12px;
+    }
+    svg { width: 100%; height: auto; display: block; }
+    .bar-group { cursor: pointer; }
+    .bar-group:hover rect { opacity: 0.9; }
+    .meter-bar {
+      height: 12px;
+      background: #1e293b;
+      border-radius: 999px;
+      overflow: hidden;
+      margin-top: 8px;
+      display: flex;
+    }
+    .meter-c1 { background: var(--blue); transition: width 0.25s ease; }
+    .meter-c2 { background: var(--green); transition: width 0.25s ease; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="header">
+      <div>
+        <h1>Multi-EV Dynamic Load Balancing — Edge Controller Dashboard</h1>
+        <div class="sub">Shared 40 A Site Breaker | Two 32 A Chargers (OCPP 2.0.1 / ISO 15118) | IEC 61851 6 A Minimum Floor</div>
+      </div>
+      <div class="tabs">
+        <button id="tabReplay" class="active">10-Step Replay</button>
+        <button id="tabSandbox">Live Interactive Sandbox</button>
+      </div>
+    </div>
+
+    <div class="card" id="replayPanel">
+      <div class="controls">
+        <button id="btnPlay" class="primary">Play</button>
+        <label>
+          Timeline Step:
+          <input id="stepSlider" type="range" min="0" max="9" value="2" />
+          <strong id="stepLabel" style="color:var(--text)">Step 3 / 10</strong>
+        </label>
+        <span class="sub">Click any bar below to inspect that event</span>
+      </div>
+      <div id="eventBanner" class="event-banner"></div>
+    </div>
+
+    <div class="card" id="sandboxPanel" style="display:none;">
+      <div class="controls">
+        <label>
+          Cloud VPP / Grid Cap:
+          <input id="capSlider" type="range" min="0" max="40" step="1" value="40" />
+          <strong id="capLabel" style="color:var(--amber)">40 A</strong>
+        </label>
+        <button id="preset40">Normal (40 A)</button>
+        <button id="preset20">VPP Curtail (20 A)</button>
+        <button id="preset10">Grid Failsafe (10 A)</button>
+        <label><input id="chkCar1" type="checkbox" checked /> Car 1 Connected (68% SoC)</label>
+        <label><input id="chkCar2" type="checkbox" checked /> Car 2 Connected (18% Urgent)</label>
+      </div>
+      <div id="sandboxBanner" class="event-banner"></div>
+    </div>
+
+    <div class="kpis">
+      <div class="kpi">
+        <div class="kpi-label">Car 1 — EVSE-1 (Family SUV)</div>
+        <div class="kpi-val" id="kpiC1" style="color:#60a5fa">14.0 A</div>
+        <div class="kpi-sub" id="kpiC1Sub">CHARGING · 3.22 kW · 72.9% SoC</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Car 2 — EVSE-2 (Urgent Commuter)</div>
+        <div class="kpi-val" id="kpiC2" style="color:#34d399">26.0 A</div>
+        <div class="kpi-sub" id="kpiC2Sub">CHARGING · 5.98 kW · 19.7% SoC</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Total Site Load vs 40 A Breaker</div>
+        <div class="kpi-val" id="kpiTotal">40.0 A</div>
+        <div class="meter-bar">
+          <div id="meterC1" class="meter-c1" style="width:35%"></div>
+          <div id="meterC2" class="meter-c2" style="width:65%"></div>
+        </div>
+        <div class="kpi-sub" id="kpiTotalSub">9.20 kW · 0 Breaker Trips</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Unmanaged Dual-EV Comparison</div>
+        <div class="kpi-val" id="kpiDumb" style="color:#f87171">64.0 A</div>
+        <div class="kpi-sub" id="kpiDumbSub"><span class="badge b-red">OVERLOAD TRIP (&gt;40 A)</span></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <svg id="chart" viewBox="0 0 880 340"></svg>
+    </div>
+  </div>
+
+  <script>
+    const EVENTS = [
+      { step: 1, cap: 40, c1: 32.0, s1: "CHARGING", soc1: 70.0, c2: 0.0, s2: "AVAILABLE", soc2: 18.0, dumb: 32, tag: "Solo", desc: "Step 1: Car 1 plugged in alone — receives full 32.0 A (7.36 kW)." },
+      { step: 2, cap: 40, c1: 32.0, s1: "CHARGING", soc1: 72.0, c2: 0.0, s2: "AVAILABLE", soc2: 18.0, dumb: 32, tag: "Solo", desc: "Step 2: Car 1 continues solo charging safely within 40 A site breaker." },
+      { step: 3, cap: 40, c1: 14.0, s1: "CHARGING", soc1: 72.9, c2: 26.0, s2: "CHARGING", soc2: 19.7, dumb: 64, tag: "Car 2 In", desc: "Step 3: NEW CAR ADDED! Car 2 plugs in (18% urgent). Edge Balancer prevents 64 A breaker trip -> 26 A Car 2 / 14 A Car 1." },
+      { step: 4, cap: 40, c1: 14.0, s1: "CHARGING", soc1: 73.8, c2: 26.0, s2: "CHARGING", soc2: 21.4, dumb: 64, tag: "Share", desc: "Step 4: Urgency-weighted load sharing maintains 40.0 A exactly at the breaker envelope." },
+      { step: 5, cap: 40, c1: 14.0, s1: "CHARGING", soc1: 74.7, c2: 26.0, s2: "CHARGING", soc2: 23.1, dumb: 64, tag: "Share", desc: "Step 5: Dual-EV charging continues smoothly with 0 overload events." },
+      { step: 6, cap: 20, c1: 8.3, s1: "CHARGING", soc1: 75.2, c2: 11.7, s2: "CHARGING", soc2: 23.8, dumb: 64, tag: "VPP 20A", desc: "Step 6: CLOUD VPP CURTAILMENT (20 A cap). Re-balanced to 11.7 A (Car 2) + 8.3 A (Car 1)." },
+      { step: 7, cap: 20, c1: 8.3, s1: "CHARGING", soc1: 75.7, c2: 11.7, s2: "CHARGING", soc2: 24.5, dumb: 64, tag: "VPP 20A", desc: "Step 7: Both EVs stay active above the 6 A IEC 61851 minimum pilot current." },
+      { step: 8, cap: 10, c1: 0.0, s1: "SUSPENDED_EVSE", soc1: 75.7, c2: 10.0, s2: "CHARGING", soc2: 25.1, dumb: 64, tag: "Fail 10A", desc: "Step 8: GRID FAILSAFE (<49.85 Hz) lowers cap to 10 A (< 2 x 6 A). Car 1 gracefully paused (SUSPENDED_EVSE); urgent Car 2 gets 10 A!" },
+      { step: 9, cap: 10, c1: 0.0, s1: "SUSPENDED_EVSE", soc1: 75.7, c2: 10.0, s2: "CHARGING", soc2: 25.7, dumb: 64, tag: "Paused", desc: "Step 9: Zero IEC 61851 violations — Car 1 stays safely paused while urgent Car 2 charges." },
+      { step: 10, cap: 40, c1: 0.0, s1: "AVAILABLE", soc1: 75.7, c2: 32.0, s2: "CHARGING", soc2: 27.7, dumb: 32, tag: "Car 1 Out", desc: "Step 10: Grid recovers (40 A) & Car 1 unplugs -> Car 2 automatically ramps up to full 32.0 A (7.36 kW)!" }
+    ];
+
+    let mode = "replay";
+    let currentIdx = 2;
+    let timer = null;
+
+    function allocateLive(capA, c1On, c2On) {
+      const budget = Math.max(0, Math.min(40, capA));
+      let c1 = 0, c2 = 0, s1 = c1On ? "SUSPENDED_EVSE" : "AVAILABLE", s2 = c2On ? "SUSPENDED_EVSE" : "AVAILABLE";
+      const activeCount = (c1On ? 1 : 0) + (c2On ? 1 : 0);
+      if (activeCount === 1 && budget >= 6) {
+        if (c1On) { c1 = Math.min(32, budget); s1 = "CHARGING"; }
+        if (c2On) { c2 = Math.min(32, budget); s2 = "CHARGING"; }
+      } else if (activeCount === 2) {
+        if (budget >= 12) {
+          const rem = budget - 12;
+          c2 = Math.min(32, +(6 + rem * (2.5 / 3.5)).toFixed(1));
+          c1 = Math.max(6, +(budget - c2).toFixed(1));
+          s1 = "CHARGING"; s2 = "CHARGING";
+        } else if (budget >= 6) {
+          c2 = Math.min(32, budget); s2 = "CHARGING";
+          c1 = 0; s1 = "SUSPENDED_EVSE";
+        }
+      }
+      const dumb = (c1On ? 32 : 0) + (c2On ? 32 : 0);
+      return { cap: budget, c1, s1, soc1: 68.0, c2, s2, soc2: 18.0, dumb };
+    }
+
+    function updateKPIs(d, bannerText, isSandbox) {
+      document.getElementById("kpiC1").textContent = `${d.c1.toFixed(1)} A`;
+      document.getElementById("kpiC1Sub").textContent = `${d.s1} · ${(d.c1 * 0.23).toFixed(2)} kW · ${d.soc1.toFixed(1)}% SoC`;
+      document.getElementById("kpiC2").textContent = `${d.c2.toFixed(1)} A`;
+      document.getElementById("kpiC2Sub").textContent = `${d.s2} · ${(d.c2 * 0.23).toFixed(2)} kW · ${d.soc2.toFixed(1)}% SoC`;
+      const tot = +(d.c1 + d.c2).toFixed(1);
+      document.getElementById("kpiTotal").textContent = `${tot.toFixed(1)} A / ${d.cap} A cap`;
+      document.getElementById("kpiTotalSub").textContent = `${(tot * 0.23).toFixed(2)} kW · Breaker Limit: 40.0 A (Safe)`;
+      document.getElementById("meterC1").style.width = `${(d.c1 / 40) * 100}%`;
+      document.getElementById("meterC2").style.width = `${(d.c2 / 40) * 100}%`;
+      document.getElementById("kpiDumb").textContent = `${d.dumb.toFixed(1)} A`;
+      document.getElementById("kpiDumbSub").innerHTML = d.dumb > 40
+        ? '<span class="badge b-red">OVERLOAD TRIP (&gt;40 A BREAKER!)</span>'
+        : '<span class="badge b-green">Within 40 A (single/no car)</span>';
+      document.getElementById(isSandbox ? "sandboxBanner" : "eventBanner").textContent = bannerText;
+    }
+
+    function renderChart() {
+      const svg = document.getElementById("chart");
+      const W = 880, H = 340, padL = 56, padR = 24, padT = 26, padB = 52;
+      const plotW = W - padL - padR, plotH = H - padT - padB, maxY = 70;
+      const yPos = a => padT + plotH * (1 - a / maxY);
+      const colW = plotW / EVENTS.length, barW = colW * 0.56;
+
+      let out = "";
+      for (let t = 0; t <= 70; t += 10) {
+        const y = yPos(t);
+        out += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#1e293b"/>`;
+        out += `<text x="${padL - 10}" y="${y + 4}" fill="#94a3b8" font-size="11" text-anchor="end">${t} A</text>`;
+      }
+
+      // Unmanaged 64 A line
+      const y64 = yPos(64);
+      out += `<line x1="${padL + 2 * colW}" y1="${y64}" x2="${padL + 9 * colW}" y2="${y64}" stroke="#f43f5e" stroke-width="1.5" stroke-dasharray="4 4"/>`;
+      out += `<text x="${padL + 5.5 * colW}" y="${y64 - 6}" fill="#fda4af" font-size="11" font-weight="600" text-anchor="middle">Unmanaged Dual Chargers = 64 A (BREAKER TRIP)</text>`;
+
+      let capPts = [];
+      EVENTS.forEach((ev, idx) => {
+        const cx = padL + (idx + 0.5) * colW;
+        const bx = cx - barW / 2;
+        const selected = mode === "replay" && idx === currentIdx;
+        if (selected) {
+          out += `<rect x="${padL + idx * colW + 4}" y="${padT}" width="${colW - 8}" height="${plotH}" rx="6" fill="rgba(59,130,246,0.12)" stroke="rgba(96,165,250,0.4)"/>`;
+        }
+        out += `<g class="bar-group" onclick="selectStep(${idx})">`;
+        if (ev.c1 > 0) {
+          const y1 = yPos(ev.c1), h1 = yPos(0) - y1;
+          out += `<rect x="${bx}" y="${y1}" width="${barW}" height="${h1}" rx="3" fill="#3b82f6"/>`;
+        }
+        if (ev.c2 > 0) {
+          const y2 = yPos(ev.c1 + ev.c2), h2 = yPos(ev.c1) - y2;
+          out += `<rect x="${bx}" y="${y2}" width="${barW}" height="${h2}" rx="3" fill="#10b981"/>`;
+        }
+        const tot = ev.c1 + ev.c2;
+        out += `<text x="${cx}" y="${yPos(tot) - 6}" fill="#e2e8f0" font-size="11" font-weight="700" text-anchor="middle">${tot.toFixed(0)}A</text>`;
+        out += `<text x="${cx}" y="${H - padB + 18}" fill="${selected ? '#ffffff' : '#cbd5e1'}" font-size="11" font-weight="700" text-anchor="middle">S${ev.step}</text>`;
+        out += `<text x="${cx}" y="${H - padB + 32}" fill="#94a3b8" font-size="10" text-anchor="middle">${ev.tag}</text>`;
+        out += `</g>`;
+
+        const cy = yPos(ev.cap);
+        capPts.push(`${padL + idx * colW},${cy}`, `${padL + (idx + 1) * colW},${cy}`);
+      });
+
+      const y40 = yPos(40);
+      out += `<line x1="${padL}" y1="${y40}" x2="${W - padR}" y2="${y40}" stroke="#ef4444" stroke-width="2" stroke-dasharray="7 5"/>`;
+      out += `<text x="${W - padR}" y="${y40 - 6}" fill="#f87171" font-size="11" font-weight="700" text-anchor="end">40 A Site Breaker Limit</text>`;
+      out += `<polyline fill="none" stroke="#f59e0b" stroke-width="2.5" points="${capPts.join(' ')}"/>`;
+      svg.innerHTML = out;
+    }
+
+    function selectStep(idx) {
+      if (mode !== "replay") setMode("replay");
+      currentIdx = idx;
+      document.getElementById("stepSlider").value = idx;
+      document.getElementById("stepLabel").textContent = `Step ${idx + 1} / ${EVENTS.length}`;
+      const ev = EVENTS[idx];
+      updateKPIs(ev, ev.desc, false);
+      renderChart();
+    }
+
+    function updateSandbox() {
+      const cap = Number(document.getElementById("capSlider").value);
+      const c1On = document.getElementById("chkCar1").checked;
+      const c2On = document.getElementById("chkCar2").checked;
+      document.getElementById("capLabel").textContent = `${cap} A`;
+      const d = allocateLive(cap, c1On, c2On);
+      let msg = `Live Policy: `;
+      if (c1On && c2On && cap < 12 && cap >= 6) {
+        msg += `Site cap (${cap} A) is below 2 x 6 A IEC 61851 floor -> Car 1 gracefully PAUSED (SUSPENDED_EVSE), urgent Car 2 receives ${d.c2.toFixed(1)} A.`;
+      } else if (cap < 6) {
+        msg += `Site cap (${cap} A) is below 6 A IEC 61851 minimum -> both EVs safely paused (0 A).`;
+      } else if (c1On && c2On) {
+        msg += `Dual-EV urgency sharing active -> Car 2 gets ${d.c2.toFixed(1)} A, Car 1 gets ${d.c1.toFixed(1)} A (Total ${(d.c1 + d.c2).toFixed(1)} A <= 40 A breaker).`;
+      } else if (c1On || c2On) {
+        msg += `Single EV connected -> receives up to 32 A hardware cap (${Math.max(d.c1, d.c2).toFixed(1)} A).`;
+      } else {
+        msg += `No EVs connected (0 A site load).`;
+      }
+      updateKPIs(d, msg, true);
+    }
+
+    function setMode(next) {
+      mode = next;
+      if (timer) { clearInterval(timer); timer = null; document.getElementById("btnPlay").textContent = "Play"; }
+      document.getElementById("tabReplay").classList.toggle("active", mode === "replay");
+      document.getElementById("tabSandbox").classList.toggle("active", mode === "sandbox");
+      document.getElementById("replayPanel").style.display = mode === "replay" ? "block" : "none";
+      document.getElementById("sandboxPanel").style.display = mode === "sandbox" ? "block" : "none";
+      if (mode === "replay") selectStep(currentIdx); else { updateSandbox(); renderChart(); }
+    }
+
+    document.getElementById("tabReplay").onclick = () => setMode("replay");
+    document.getElementById("tabSandbox").onclick = () => setMode("sandbox");
+    document.getElementById("stepSlider").oninput = e => selectStep(Number(e.target.value));
+    document.getElementById("btnPlay").onclick = () => {
+      if (timer) { clearInterval(timer); timer = null; document.getElementById("btnPlay").textContent = "Play"; return; }
+      document.getElementById("btnPlay").textContent = "Pause";
+      timer = setInterval(() => selectStep((currentIdx + 1) % EVENTS.length), 1300);
+    };
+    ["capSlider", "chkCar1", "chkCar2"].forEach(id => document.getElementById(id).oninput = updateSandbox);
+    document.getElementById("preset40").onclick = () => { document.getElementById("capSlider").value = 40; updateSandbox(); };
+    document.getElementById("preset20").onclick = () => { document.getElementById("capSlider").value = 20; updateSandbox(); };
+    document.getElementById("preset10").onclick = () => { document.getElementById("capSlider").value = 10; updateSandbox(); };
+
+    selectStep(2);
+  </script>
+</body>
+</html>
